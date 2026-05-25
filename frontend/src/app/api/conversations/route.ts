@@ -72,7 +72,7 @@ export async function POST(req: NextRequest) {
     const result = await query(
       `INSERT INTO conversations (title, model, provider)
        VALUES ($1, $2, $3) RETURNING *`,
-      [title || 'New Conversation', model || 'gemini-2.0-flash', provider || 'google']
+      [title || 'New Conversation', model || 'gemini-2.5-flash', provider || 'google']
     );
 
     return NextResponse.json(result.rows[0], { status: 201 });

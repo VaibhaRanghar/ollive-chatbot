@@ -1,25 +1,43 @@
 import { google } from '@ai-sdk/google';
-import { streamText } from 'ai';
+import { streamText, UIMessage, convertToModelMessages } from 'ai';
 import { query } from '@/lib/db';
 import { getSDK } from '@/lib/inference-sdk';
 
 export const maxDuration = 60;
 
+/**
+ * Extract text content from a UIMessage (v5 uses parts, not content)
+ */
+function getMessageText(message: any): string {
+  // v5 format: message.parts is an array of { type: 'text', text: '...' }
+  if (message.parts && Array.isArray(message.parts)) {
+    return message.parts
+      .filter((p: any) => p.type === 'text')
+      .map((p: any) => p.text)
+      .join('');
+  }
+  // Fallback for v4 or plain format
+  if (typeof message.content === 'string') {
+    return message.content;
+  }
+  return '';
+}
+
 export async function POST(req: Request) {
   const { messages, conversationId: existingConversationId, model: modelName } = await req.json();
 
-  const selectedModel = modelName || 'gemini-2.0-flash';
+  const selectedModel = modelName || 'gemini-2.5-flash';
   const provider = 'google';
   let conversationId = existingConversationId;
 
   try {
+    // Extract user message text
+    const userMessage = messages[messages.length - 1];
+    const userText = getMessageText(userMessage);
+
     // Create or update conversation
     if (!conversationId) {
-      // New conversation
-      const firstMessage = messages.find((m: any) => m.role === 'user')?.content || 'New Chat';
-      const title = typeof firstMessage === 'string'
-        ? firstMessage.substring(0, 100)
-        : 'New Chat';
+      const title = userText ? userText.substring(0, 100) : 'New Chat';
 
       const result = await query(
         `INSERT INTO conversations (title, model, provider, status)
@@ -30,12 +48,11 @@ export async function POST(req: Request) {
     }
 
     // Save the user message
-    const userMessage = messages[messages.length - 1];
-    if (userMessage && userMessage.role === 'user') {
+    if (userMessage && userMessage.role === 'user' && userText) {
       await query(
         `INSERT INTO messages (conversation_id, role, content)
          VALUES ($1, $2, $3)`,
-        [conversationId, 'user', userMessage.content]
+        [conversationId, 'user', userText]
       );
     }
 
@@ -45,24 +62,27 @@ export async function POST(req: Request) {
       conversationId,
       model: selectedModel,
       provider,
-      inputText: userMessage?.content || '',
+      inputText: userText,
     });
     logEntry.startTimer();
+
+    // Convert UIMessages to model messages for streamText
+    const modelMessages = await convertToModelMessages(messages);
 
     // Stream response from Gemini
     const result = streamText({
       model: google(selectedModel),
-      messages,
+      messages: modelMessages,
       onFinish: async ({ text, usage }) => {
         // Save assistant message
         try {
-          const msgResult = await query(
+          await query(
             `INSERT INTO messages (conversation_id, role, content, token_count)
              VALUES ($1, $2, $3, $4) RETURNING id`,
             [conversationId, 'assistant', text, (usage?.inputTokens || 0) + (usage?.outputTokens || 0) || null]
           );
 
-          // Update conversation title if it's the first exchange
+          // Update conversation
           await query(
             `UPDATE conversations SET updated_at = NOW() WHERE id = $1`,
             [conversationId]
@@ -106,7 +126,7 @@ export async function POST(req: Request) {
       conversationId: conversationId || 'unknown',
       model: selectedModel,
       provider,
-      inputText: messages[messages.length - 1]?.content || '',
+      inputText: getMessageText(messages[messages.length - 1]) || '',
     });
     logEntry.startTimer();
     logEntry.complete({

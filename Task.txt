@@ -81,4 +81,3 @@ architecture notes
 demo link (optional)
 to: work@ollive.ai
 Looking forward to seeing what you build 🚀
-

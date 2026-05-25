@@ -1,0 +1,15 @@
+FROM node:20-alpine
+WORKDIR /app
+
+# Install dependencies from package.json
+COPY ingestion/package*.json ./
+RUN npm ci
+
+# Source code is mounted via a volume in docker-compose.dev.yml
+# tsx watch detects file changes and restarts automatically.
+
+EXPOSE 4000
+
+# tsx watch runs TypeScript directly without a compile step
+# and restarts on every file save
+CMD ["npm", "run", "dev"]

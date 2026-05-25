@@ -2,14 +2,100 @@
 
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport } from 'ai';
-import { useRef, useEffect, useState, useCallback } from 'react';
+import { useRef, useEffect, useState, useCallback, useMemo } from 'react';
+import { useSearchParams } from 'next/navigation';
 import Sidebar from '@/components/Sidebar';
 
 export default function ChatPage() {
+  const searchParams = useSearchParams();
+
+  // useRef holds the ALWAYS-CURRENT conversationId — no stale closure.
+  // State is for UI re-renders only.
+  const conversationIdRef = useRef<string | null>(null);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [inputValue, setInputValue] = useState('');
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  // On mount, if the URL contains ?conversationId=..., restore that session
+  useEffect(() => {
+    const urlConvId = searchParams.get('conversationId');
+    if (urlConvId && !conversationIdRef.current) {
+      conversationIdRef.current = urlConvId;
+      setConversationId(urlConvId);
+    }
+  }, [searchParams]);
+
+  // When conversationId is set (e.g. from URL), load the message history from DB
+  useEffect(() => {
+    if (!conversationId) return;
+
+    const loadHistory = async () => {
+      try {
+        const res = await fetch(`/api/conversations/messages?conversationId=${conversationId}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.messages && data.messages.length > 0) {
+          // Convert DB messages → AI SDK v5 UIMessage format (parts array)
+          const uiMessages = data.messages.map((msg: any, idx: number) => ({
+            id: msg.id || `msg-${idx}`,
+            role: msg.role as 'user' | 'assistant' | 'system',
+            parts: [{ type: 'text' as const, text: msg.content || '' }],
+          }));
+          setMessages(uiMessages);
+        }
+      } catch (err) {
+        console.error('Failed to load conversation history:', err);
+      }
+    };
+    loadHistory();
+  // Only fire when conversationId changes, not on every setMessages reference change
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversationId]);
+
+  /**
+   * Custom fetch interceptor — captures X-Conversation-Id from the server response.
+   * Created once (stable via useCallback).
+   */
+  const chatFetch = useCallback(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const response = await fetch(input, init);
+
+    // Capture the conversation ID assigned by the server (only on the first message)
+    if (!conversationIdRef.current) {
+      const id = response.headers.get('X-Conversation-Id');
+      if (id) {
+        conversationIdRef.current = id;
+        setConversationId(id);
+      }
+    }
+
+    return response;
+  }, []);
+
+  /**
+   * prepareSendMessagesRequest is the SDK's official hook for modifying the
+   * final request body before it is sent. We use it to inject conversationId
+   * from the ref (always current, never stale).
+   */
+  const transport = useMemo(
+    () =>
+      new DefaultChatTransport({
+        api: '/api/chat',
+        fetch: chatFetch,
+        prepareSendMessagesRequest: async ({ body, messages, id, trigger, messageId, ...rest }) => ({
+          ...rest,
+          body: {
+            ...body,
+            id,
+            messages,
+            trigger,
+            messageId,
+            conversationId: conversationIdRef.current, // inject latest value
+          },
+        }),
+      }),
+    [chatFetch]
+  );
 
   const {
     messages,
@@ -19,12 +105,7 @@ export default function ChatPage() {
     error,
     status,
   } = useChat({
-    transport: new DefaultChatTransport({
-      api: '/api/chat',
-      body: {
-        conversationId,
-      },
-    }),
+    transport,
     onError: (err) => {
       console.error('Chat error:', err);
     },
@@ -46,6 +127,7 @@ export default function ChatPage() {
   }, [inputValue]);
 
   const handleNewChat = useCallback(() => {
+    conversationIdRef.current = null;
     setConversationId(null);
     setMessages([]);
     setInputValue('');

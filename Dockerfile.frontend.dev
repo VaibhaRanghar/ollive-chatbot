@@ -1,0 +1,14 @@
+FROM node:20-alpine
+WORKDIR /app
+
+# Install dependencies into the image layer.
+# The full frontend/ directory (src, public, next.config.ts, tsconfig.json, etc.)
+# is mounted as a live volume by docker-compose.dev.yml — we do NOT copy it here.
+COPY frontend/package*.json ./
+RUN npm ci
+
+EXPOSE 3000
+ENV PORT=3000
+
+# next dev has built-in Fast Refresh / HMR
+CMD ["npm", "run", "dev"]

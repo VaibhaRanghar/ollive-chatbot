@@ -1,0 +1,44 @@
+services:
+  ingestion:
+    build:
+      context: .
+      dockerfile: Dockerfile.ingestion.dev
+    container_name: ollive-ingestion-dev
+    ports:
+      - "4000:4000"
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      INGESTION_API_KEY: ${INGESTION_API_KEY:-ollive-dev-key}
+      FRONTEND_URL: http://localhost:3000
+      NODE_ENV: development
+    volumes:
+      # Mount the full ingestion directory so tsconfig and all config files are present
+      - ./ingestion:/app
+      # Keep node_modules from the container image — don't override with host's
+      - /app/node_modules
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend.dev
+    container_name: ollive-frontend-dev
+    ports:
+      - "3000:3000"
+    environment:
+      GOOGLE_GENERATIVE_AI_API_KEY: ${GOOGLE_GENERATIVE_AI_API_KEY}
+      DATABASE_URL: ${DATABASE_URL}
+      INGESTION_URL: http://ingestion:4000
+      INGESTION_API_KEY: ${INGESTION_API_KEY:-ollive-dev-key}
+      NODE_ENV: development
+      # Enable Next.js Fast Refresh polling for Docker volume mounts
+      WATCHPACK_POLLING: "true"
+    volumes:
+      # Mount the full frontend directory so next.config.ts, tsconfig.json etc. are present
+      - ./frontend:/app
+      # Keep node_modules from the container image — don't override with host's
+      - /app/node_modules
+    depends_on:
+      ingestion:
+        condition: service_started
+    restart: unless-stopped

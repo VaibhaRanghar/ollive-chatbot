@@ -1,25 +1,6 @@
 version: '3.8'
 
 services:
-  postgres:
-    image: postgres:16-alpine
-    container_name: ollive-db
-    environment:
-      POSTGRES_DB: ollive
-      POSTGRES_USER: ollive
-      POSTGRES_PASSWORD: ollive_dev
-    ports:
-      - "5432:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-      - ./ingestion/src/db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ollive -d ollive"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-    restart: unless-stopped
-
   ingestion:
     build:
       context: .
@@ -28,13 +9,11 @@ services:
     ports:
       - "4000:4000"
     environment:
-      DATABASE_URL: postgresql://ollive:ollive_dev@postgres:5432/ollive
+      # Automatically pulls the Supabase connection string from your local .env
+      DATABASE_URL: ${DATABASE_URL}
       INGESTION_API_KEY: ${INGESTION_API_KEY:-ollive-dev-key}
       FRONTEND_URL: http://localhost:3000
       NODE_ENV: production
-    depends_on:
-      postgres:
-        condition: service_healthy
     restart: unless-stopped
 
   frontend:
@@ -46,16 +25,14 @@ services:
       - "3000:3000"
     environment:
       GOOGLE_GENERATIVE_AI_API_KEY: ${GOOGLE_GENERATIVE_AI_API_KEY}
-      DATABASE_URL: postgresql://ollive:ollive_dev@postgres:5432/ollive
+      # Automatically pulls the Supabase connection string from your local .env
+      DATABASE_URL: ${DATABASE_URL}
       INGESTION_URL: http://ingestion:4000
       INGESTION_API_KEY: ${INGESTION_API_KEY:-ollive-dev-key}
       NODE_ENV: production
     depends_on:
-      postgres:
-        condition: service_healthy
       ingestion:
         condition: service_started
     restart: unless-stopped
 
-volumes:
-  postgres_data:
+# Notice: 'postgres' service, its healthchecks, and the 'postgres_data' volume block at the bottom are completely deleted.

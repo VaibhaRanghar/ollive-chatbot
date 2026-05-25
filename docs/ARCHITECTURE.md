@@ -118,7 +118,7 @@ Each step emits an event, allowing future extension (alerting, webhooks, streami
 ### What We Capture
 | Field | Description | Why |
 |-------|-------------|-----|
-| `model` | Model identifier (e.g., gemini-2.0-flash) | Track which models are used |
+| `model` | Model identifier (e.g., gemini-2.5-flash) | Track which models are used |
 | `provider` | API provider (google, openai, anthropic) | Multi-provider analytics |
 | `latency_ms` | End-to-end latency | Performance monitoring |
 | `time_to_first_token_ms` | Time to first token (streaming) | Perceived responsiveness |
